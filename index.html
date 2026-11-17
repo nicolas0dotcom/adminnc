@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0a14">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AdminNC">
+  <meta name="referrer" content="no-referrer">
+  <!-- Code de la page et bibliothèque Supabase seulement ; ne parle qu'à la base de l'écurie. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; connect-src https://xptxdwnusaeguhcvoctc.supabase.co; img-src 'self' data:; style-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>AdminNC</title>
+  <link rel="icon" href="images/favicon.png">
+  <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-logo"><img src="images/logo.png" alt="" width="34" height="34"></span><span class="brand-text">AdminNC<small>Écurie Roubaud</small></span></div>
+    <span class="refreshed" id="refreshed"></span>
+    <button type="button" class="icon-button" id="refresh" aria-label="Actualiser" title="Actualiser">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
+    </button>
+    <button type="button" class="icon-button" id="logout" aria-label="Déconnexion" title="Déconnexion">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg>
+    </button>
+  </header>
+  <main id="main"><p class="loading">Chargement…</p></main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Bibliothèque Supabase officielle, version figée et vérifiée par son empreinte. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
+  <script src="js/config.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
