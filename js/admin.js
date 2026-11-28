@@ -36,11 +36,11 @@
     if (/ADMIN_ONLY/.test(text)) return 'Ce compte n’est pas administrateur. AdminNC est réservée au compte personnel de Nicolas.';
     if (/Invalid login credentials/.test(text)) return 'Identifiant ou mot de passe incorrect.';
     if (/Session revoked/.test(text)) return 'Session expirée. Reconnectez-vous.';
-    if (/rate limit/i.test(text)) return 'Trop d’e-mails demandés : utilisez le dernier lien reçu, ou réessayez dans une heure.';
-    if (/Failed to fetch|NetworkError|Load failed/.test(text)) return 'Pas de connexion Internet.';
     if (/Device changed/.test(text)) return 'La tablette vient de changer : actualisez puis recommencez.';
     if (/Invalid name/.test(text)) return 'Nom refusé : 1 à 80 caractères, sans caractère spécial invisible.';
     if (/Administrator required/.test(text)) return 'Ce compte n’a pas le droit de renommer les appareils.';
+    if (/rate limit/i.test(text)) return 'Trop d’e-mails demandés : utilisez le dernier lien reçu, ou réessayez dans une heure.';
+    if (/Failed to fetch|NetworkError|Load failed/.test(text)) return 'Pas de connexion Internet.';
     return text;
   }
   const ago = iso => {
@@ -199,23 +199,46 @@
 
   // --- Renommer ----------------------------------------------------------------------
   // er_device_admin (rôle owner ou admin) : le nom choisi ici reste prioritaire sur celui envoyé par la tablette.
-  async function rename(device) {
+  // Boîte de saisie dans la page (pas de prompt() : certains navigateurs le bloquent).
+  function rename(device) {
     const current = nameOf(device);
-    const typed = prompt(`Nouveau nom pour « ${current} » :`, current);
-    if (typed === null) return;
-    const name = typed.trim();
-    if (!name || name === current) return;
-    if (name.length > 80) { toast('Nom trop long (80 caractères au plus).', true); return; }
-    try {
-      const { data: list, error: listError } = await client.rpc('er_device_admin', { p_workspace: data.workspace, p_action: 'list', p_body: {} });
-      if (listError) throw listError;
-      const d = (list?.devices || []).find(x => x.id === device);
-      if (!d) throw new Error('Appareil introuvable dans la base : actualisez.');
-      const { error } = await client.rpc('er_device_admin', { p_workspace: data.workspace, p_action: 'rename', p_body: { device, revision: d.revision, name } });
-      if (error) throw error;
-      toast(`Renommée « ${name} ».`);
-      await load();
-    } catch (error) { toast(friendly(error), true); }
+    let dlg = document.getElementById('rename-dialog');
+    if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'rename-dialog'; dlg.className = 'rename-dialog'; document.body.appendChild(dlg); }
+    dlg.innerHTML = `
+      <form method="dialog" class="rename-form">
+        <h2>Renommer</h2>
+        <label>Nouveau nom<input id="r-name" maxlength="80" required value="${esc(current)}"></label>
+        <p class="error-text" id="r-error" role="alert"></p>
+        <div class="rename-actions">
+          <button type="button" class="button" id="r-cancel">Annuler</button>
+          <button type="submit" class="button primary" id="r-save">Enregistrer</button>
+        </div>
+      </form>`;
+    const input = dlg.querySelector('#r-name'), save = dlg.querySelector('#r-save'), errorBox = dlg.querySelector('#r-error');
+    dlg.querySelector('#r-cancel').onclick = () => dlg.close();
+    dlg.querySelector('form').onsubmit = async e => {
+      e.preventDefault();
+      const name = input.value.trim();
+      if (!name) { errorBox.textContent = 'Indiquez un nom.'; return; }
+      if (name === current) { dlg.close(); return; }
+      save.disabled = true; save.textContent = 'Enregistrement…'; errorBox.textContent = '';
+      try {
+        const { data: list, error: listError } = await client.rpc('er_device_admin', { p_workspace: data.workspace, p_action: 'list', p_body: {} });
+        if (listError) throw listError;
+        const d = (list?.devices || []).find(x => x.id === device);
+        if (!d) throw new Error('Appareil introuvable dans la base : actualisez.');
+        const { error } = await client.rpc('er_device_admin', { p_workspace: data.workspace, p_action: 'rename', p_body: { device, revision: d.revision, name } });
+        if (error) throw error;
+        dlg.close();
+        toast(`Renommée « ${name} ».`);
+        await load();
+      } catch (error) {
+        errorBox.textContent = friendly(error);
+        save.disabled = false; save.textContent = 'Enregistrer';
+      }
+    };
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+    input.focus(); input.select();
   }
 
   // Suivi : la tablette accuse réception (receivedAt) ; abandon après 60 s.
