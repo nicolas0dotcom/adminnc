@@ -131,3 +131,11 @@ details summary { cursor: pointer; color: var(--primary); font-weight: 700; font
 .rename-form label { display: grid; gap: 6px; font-weight: 700; font-size: .92rem; }
 .rename-form input { font: inherit; padding: 12px 14px; min-height: 50px; border-radius: 12px; border: 1.5px solid #3b2a55; background: #120d1a; color: var(--text); }
 .rename-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.rename-form p { margin: 0; }
+
+/* Supprimer un appareil */
+.button.danger { border-color: var(--bad); color: var(--bad); background: transparent; }
+.card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.card-actions .button { width: 100%; }
+.remove-small { flex: none; width: 36px; height: 36px; min-height: 36px; color: var(--muted); }
+.remove-small:hover { color: var(--bad); }

@@ -38,7 +38,8 @@
     if (/Session revoked/.test(text)) return 'Session expirée. Reconnectez-vous.';
     if (/Device changed/.test(text)) return 'La tablette vient de changer : actualisez puis recommencez.';
     if (/Invalid name/.test(text)) return 'Nom refusé : 1 à 80 caractères, sans caractère spécial invisible.';
-    if (/Administrator required/.test(text)) return 'Ce compte n’a pas le droit de renommer les appareils.';
+    if (/Administrator required/.test(text)) return 'Ce compte n’a pas le droit de modifier les appareils.';
+    if (/Cannot disable current administration device/.test(text)) return 'Impossible de supprimer l’appareil depuis lequel vous administrez.';
     if (/rate limit/i.test(text)) return 'Trop d’e-mails demandés : utilisez le dernier lien reçu, ou réessayez dans une heure.';
     if (/Failed to fetch|NetworkError|Load failed/.test(text)) return 'Pas de connexion Internet.';
     return text;
@@ -241,6 +242,49 @@
     input.focus(); input.select();
   }
 
+  // --- Supprimer --------------------------------------------------------------------
+  // er_device_admin 'delete' : l'appareil est bloqué et retiré de la liste. S'il se reconnecte,
+  // il reste refusé ; aucune restauration depuis AdminNC.
+  function removeDevice(device) {
+    const current = nameOf(device);
+    let dlg = document.getElementById('remove-dialog');
+    if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'remove-dialog'; dlg.className = 'rename-dialog'; document.body.appendChild(dlg); }
+    dlg.innerHTML = `
+      <form method="dialog" class="rename-form">
+        <h2>Supprimer « ${esc(current)} » ?</h2>
+        <p>L’appareil disparaît de la liste et il est bloqué : s’il se reconnecte, la base le refusera.</p>
+        <p class="bad-text">Cette suppression est définitive : AdminNC ne permet pas de la récupérer.</p>
+        <p class="muted">Appareil ${esc(device)}</p>
+        <p class="error-text" id="x-error" role="alert"></p>
+        <div class="rename-actions">
+          <button type="button" class="button" id="x-cancel">Annuler</button>
+          <button type="submit" class="button danger" id="x-confirm">Supprimer</button>
+        </div>
+      </form>`;
+    const confirmButton = dlg.querySelector('#x-confirm'), errorBox = dlg.querySelector('#x-error');
+    dlg.querySelector('#x-cancel').onclick = () => dlg.close();
+    dlg.querySelector('form').onsubmit = async e => {
+      e.preventDefault();
+      confirmButton.disabled = true; confirmButton.textContent = 'Suppression…'; errorBox.textContent = '';
+      try {
+        const { data: list, error: listError } = await client.rpc('er_device_admin', { p_workspace: data.workspace, p_action: 'list', p_body: {} });
+        if (listError) throw listError;
+        const d = (list?.devices || []).find(x => x.id === device);
+        if (!d) throw new Error('Appareil introuvable dans la base : actualisez.');
+        const { error } = await client.rpc('er_device_admin', { p_workspace: data.workspace, p_action: 'delete', p_body: { device, revision: d.revision } });
+        if (error) throw error;
+        dlg.close();
+        toast(`« ${current} » supprimé.`);
+        await load();
+      } catch (error) {
+        errorBox.textContent = friendly(error);
+        confirmButton.disabled = false; confirmButton.textContent = 'Supprimer';
+      }
+    };
+    if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
+    dlg.querySelector('#x-cancel').focus();
+  }
+
   // Suivi : la tablette accuse réception (receivedAt) ; abandon après 60 s.
   function followWakes() {
     for (const [device, w] of waking) {
@@ -309,7 +353,10 @@
         <dt>Réveil</dt><dd>${d.wake ? `inscrit · dernier envoi ${esc(clock(d.wake.requestedAt))}${d.wake.receivedAt ? ', reçu ' + esc(clock(d.wake.receivedAt)) : d.wake.requestedAt ? ', non confirmé' : ''}` : 'non inscrit'}</dd>
         <dt>Mises à jour</dt><dd>${dash.autoUpdates === false ? 'automatiques désactivées' : 'automatiques'}</dd>
       </dl>
-      <button type="button" class="button" data-rename="${esc(d.device)}">Renommer</button>
+      <div class="card-actions">
+        <button type="button" class="button" data-rename="${esc(d.device)}">Renommer</button>
+        <button type="button" class="button danger" data-remove="${esc(d.device)}">Supprimer</button>
+      </div>
       ${d.platform === 'android' && d.wake ? `<button type="button" class="button ${w ? '' : 'primary'}" data-wake="${esc(d.device)}" ${w ? 'disabled' : ''}>${w ? esc(w.message) : 'Réveiller la tablette'}</button>` : ''}
     </article>`;
   }
@@ -361,10 +408,11 @@
         ${healthCard(data.health || {})}
         <section class="card">
           <h2>Autres appareils</h2>
-          <ul class="others">${others.map(d => `<li><span class="led ${d.lastSeen && Date.now() - Date.parse(d.lastSeen) < 120000 ? 'on' : ''}"></span><span class="grow"><strong>${esc(d.name || d.device)}</strong><small>${esc(platformLabel(d.platform))}${d.version ? ' · ' + esc(d.version) : ''}</small></span><small class="${d.state === 'approved' || d.state === 'legacy' ? '' : 'bad-text'}">${d.state === 'approved' || d.state === 'legacy' ? esc(ago(d.lastSeen)) : 'bloqué'}</small></li>`).join('') || '<li class="muted">Aucun.</li>'}</ul>
+          <ul class="others">${others.map(d => `<li><span class="led ${d.lastSeen && Date.now() - Date.parse(d.lastSeen) < 120000 ? 'on' : ''}"></span><span class="grow"><strong>${esc(d.name || d.device)}</strong><small>${esc(platformLabel(d.platform))}${d.version ? ' · ' + esc(d.version) : ''}</small></span><small class="${d.state === 'approved' || d.state === 'legacy' ? '' : 'bad-text'}">${d.state === 'approved' || d.state === 'legacy' ? esc(ago(d.lastSeen)) : 'bloqué'}</small><button type="button" class="icon-button remove-small" data-remove="${esc(d.device)}" aria-label="Supprimer ${esc(d.name || d.device)}" title="Supprimer">✕</button></li>`).join('') || '<li class="muted">Aucun.</li>'}</ul>
         </section>
       </div>`;
     for (const b of document.querySelectorAll('[data-rename]')) b.onclick = () => rename(b.dataset.rename);
+    for (const b of document.querySelectorAll('[data-remove]')) b.onclick = () => removeDevice(b.dataset.remove);
     for (const b of document.querySelectorAll('[data-wake]')) b.onclick = () => {
       const name = nameOf(b.dataset.wake);
       if (confirm(`Réveiller ${name} ?\n\nSon écran s’allume, une notification apparaît et l’appli reste éveillée 5 minutes.`)) wake(b.dataset.wake);
