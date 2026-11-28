@@ -9,6 +9,12 @@
 
   const $ = (s, root = document) => root.querySelector(s);
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Lien reçu par e-mail (« Mot de passe oublié ») : lu avant que Supabase n'efface l'adresse.
+  const linkParams = new URLSearchParams(location.hash.slice(1));
+  let recovery = linkParams.get('type') === 'recovery';
+  const linkError = linkParams.get('error_code') || linkParams.get('error');
+  const cleanUrl = () => history.replaceState(null, '', location.pathname + location.search);
+
   const client = window.supabase.createClient(CONFIG.url, CONFIG.key, {
     auth: { persistSession: true, autoRefreshToken: true, storageKey: 'adminnc-connexion' }
   });
@@ -33,6 +39,10 @@
     if (/Invalid login credentials/.test(text)) return 'Identifiant ou mot de passe incorrect.';
     if (/Session revoked/.test(text)) return 'Session expirée. Reconnectez-vous.';
     if (/Failed to fetch|NetworkError|Load failed/.test(text)) return 'Pas de connexion Internet.';
+    if (/different from the old password|same_password/.test(text)) return 'Le nouveau mot de passe doit être différent de l’ancien.';
+    if (/Password should|weak_password/.test(text)) return 'Mot de passe trop faible. Choisissez-en un plus long, avec lettres et chiffres.';
+    if (/rate limit|For security purposes/i.test(text)) return 'Trop de demandes. Attendez quelques minutes avant de réessayer.';
+    if (/Auth session missing/.test(text)) return 'Lien expiré ou déjà utilisé. Demandez un nouveau lien.';
     return text;
   }
   const ago = iso => {
@@ -60,13 +70,80 @@
         <label>Mot de passe<input id="l-password" type="password" autocomplete="current-password" required></label>
         <p class="error-text" role="alert">${esc(message)}</p>
         <button class="button primary" id="l-submit">Se connecter</button>
+        <button type="button" class="link-button" id="l-forgot">Mot de passe oublié ?</button>
       </form>`;
+    $('#l-forgot').onclick = () => showForgot($('#l-email').value.trim());
     $('#login').onsubmit = async e => {
       e.preventDefault();
       const button = $('#l-submit');
       button.disabled = true; button.textContent = 'Connexion…';
       const { error } = await client.auth.signInWithPassword({ email: $('#l-email').value.trim(), password: $('#l-password').value });
       if (error) { showLogin(friendly(error)); return; }
+      start();
+    };
+  }
+
+  // --- Mot de passe oublié -----------------------------------------------------------
+  // 1. On demande l'envoi d'un lien par e-mail. Le message est le même que l'adresse
+  //    existe ou non, pour ne pas révéler quels comptes existent.
+  function showForgot(email = '', message = '') {
+    document.body.classList.remove('connected');
+    stopTimer();
+    $('#main').innerHTML = `
+      <form id="forgot" class="login">
+        <img src="images/logo.png" alt="" width="96" height="96">
+        <h1>Mot de passe oublié</h1>
+        <p class="muted">Indiquez l’adresse e-mail du compte. Vous recevrez un lien pour choisir un nouveau mot de passe.</p>
+        <label>Adresse e-mail<input id="f-email" type="email" autocomplete="username" required value="${esc(email)}"></label>
+        <p class="error-text" role="alert">${esc(message)}</p>
+        <button class="button primary" id="f-submit">Envoyer le lien</button>
+        <button type="button" class="link-button" id="f-back">Retour à la connexion</button>
+      </form>`;
+    $('#f-back').onclick = () => showLogin();
+    $('#forgot').onsubmit = async e => {
+      e.preventDefault();
+      const address = $('#f-email').value.trim();
+      const button = $('#f-submit');
+      button.disabled = true; button.textContent = 'Envoi…';
+      const { error } = await client.auth.resetPasswordForEmail(address, { redirectTo: location.origin + location.pathname });
+      if (error) { showForgot(address, friendly(error)); return; }
+      $('#main').innerHTML = `
+        <div class="login">
+          <img src="images/logo.png" alt="" width="96" height="96">
+          <h1>E-mail envoyé</h1>
+          <p>Si <strong>${esc(address)}</strong> correspond au compte, un e-mail vient de partir.</p>
+          <p class="muted">Ouvrez le lien qu’il contient pour choisir un nouveau mot de passe. Pensez à regarder dans les courriers indésirables. Le lien n’est valable qu’un temps limité.</p>
+          <button type="button" class="button" id="f-done">Retour à la connexion</button>
+        </div>`;
+      $('#f-done').onclick = () => showLogin();
+    };
+  }
+
+  // 2. Au retour du lien, Supabase ouvre une session de récupération : on demande le nouveau mot de passe.
+  function showNewPassword(email, message = '') {
+    document.body.classList.remove('connected');
+    stopTimer();
+    $('#main').innerHTML = `
+      <form id="reset" class="login">
+        <img src="images/logo.png" alt="" width="96" height="96">
+        <h1>Nouveau mot de passe</h1>
+        <label>Compte<input id="r-email" type="email" autocomplete="username" value="${esc(email)}" readonly></label>
+        <label>Nouveau mot de passe<input id="r-password" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label>Confirmer le mot de passe<input id="r-confirm" type="password" autocomplete="new-password" minlength="8" required></label>
+        <p class="error-text" role="alert">${esc(message)}</p>
+        <button class="button primary" id="r-submit">Enregistrer</button>
+      </form>`;
+    $('#reset').onsubmit = async e => {
+      e.preventDefault();
+      const password = $('#r-password').value;
+      if (password !== $('#r-confirm').value) { showNewPassword(email, 'Les deux mots de passe ne sont pas identiques.'); return; }
+      const button = $('#r-submit');
+      button.disabled = true; button.textContent = 'Enregistrement…';
+      const { error } = await client.auth.updateUser({ password });
+      if (error) { showNewPassword(email, friendly(error)); return; }
+      recovery = false;
+      cleanUrl();
+      toast('Mot de passe changé.');
       start();
     };
   }
@@ -273,8 +350,13 @@
   $('#logout').onclick = async () => { if (!confirm('Se déconnecter d’AdminNC ?')) return; await client.auth.signOut(); data = null; showLogin(); };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && data) load().catch(() => {}); });
 
+  client.auth.onAuthStateChange(event => { if (event === 'PASSWORD_RECOVERY') recovery = true; });
+
   (async () => {
     const { data: { session } } = await client.auth.getSession();
-    if (session) start(); else showLogin();
+    if (linkError && !session) { cleanUrl(); showForgot('', 'Ce lien n’est plus valable (expiré ou déjà utilisé). Demandez-en un nouveau.'); return; }
+    if (session && recovery) showNewPassword(session.user.email || '');
+    else if (session) start();
+    else showLogin();
   })();
 })();
